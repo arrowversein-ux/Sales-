@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
-import { qualifyCompany, type Qualification } from "../ai";
+import { extractQualification, researchCompany, type Qualification } from "../ai";
 import { findDecisionMakers, findEmailFor, verifyEmail, hunterConfigured, type FoundContact } from "../contacts";
 import { emailDomain, regionFor } from "../domain";
 import { getSettings } from "../settings";
@@ -9,23 +9,44 @@ import { changeStage, errMsg, isSuppressed } from "./common";
 
 const fact = (f: { value: string; status: string }) => (f.status === "unavailable" ? null : f.value);
 
-export async function qualifyNext() {
+/** Pass 1: web research for the next lead waiting. Stored so pass 2 can run in a separate (short) run. */
+export async function researchNext() {
   const lead = await prisma.lead.findFirst({
-    where: { qualification: "PENDING", attempts: { lt: 3 }, domain: { not: null } },
+    where: { qualification: "PENDING", attempts: { lt: 3 }, domain: { not: null }, researchNotes: null },
     orderBy: [{ attempts: "asc" }, { createdAt: "asc" }],
   });
   if (!lead) return null;
-  const s = await getSettings();
   await prisma.lead.update({ where: { id: lead.id }, data: { attempts: { increment: 1 } } });
   await changeStage(lead.id, "RESEARCHING");
   await prisma.agentSettings.update({ where: { id: 1 }, data: { currentTask: `Researching ${lead.companyName}` } });
   await logActivity("RESEARCH", `Researching ${lead.companyName}: website, leadership, marketing activity.`, { leadId: lead.id });
+  try {
+    const r = await researchCompany(lead);
+    await prisma.lead.update({ where: { id: lead.id }, data: { researchNotes: r.text.slice(0, 60000) || "(no findings)", researchUrls: r.urls.slice(0, 200), lastError: null } });
+  } catch (e) {
+    await prisma.lead.update({ where: { id: lead.id }, data: { lastError: errMsg(e) } });
+    throw e;
+  }
+  return lead.id;
+}
+
+/** Pass 2: score the researched lead, find and verify contacts, decide qualified or not. */
+export async function qualifyNext() {
+  const lead = await prisma.lead.findFirst({
+    where: { qualification: "PENDING", researchNotes: { not: null } },
+    orderBy: { createdAt: "asc" },
+  });
+  if (!lead) return null;
+  const s = await getSettings();
+  await prisma.agentSettings.update({ where: { id: 1 }, data: { currentTask: `Scoring ${lead.companyName}` } });
 
   let q: Qualification;
   try {
-    q = await qualifyCompany(lead);
+    q = await extractQualification(lead.researchNotes!, lead.researchUrls);
   } catch (e) {
-    await prisma.lead.update({ where: { id: lead.id }, data: { lastError: errMsg(e) } });
+    // Bad research: clear it so pass 1 runs again (attempts still limit retries).
+    await prisma.lead.update({ where: { id: lead.id }, data: { lastError: errMsg(e), researchNotes: null } });
+    if (lead.attempts >= 3) await prisma.lead.update({ where: { id: lead.id }, data: { qualification: "REJECTED", rejectReason: `Research failed 3 times: ${errMsg(e)}` } });
     throw e;
   }
 

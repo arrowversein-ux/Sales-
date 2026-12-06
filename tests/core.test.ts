@@ -120,3 +120,13 @@ test("duplicate emails are impossible (unique dedupe key)", async () => {
   await prisma.emailMessage.create({ data });
   await assert.rejects(prisma.emailMessage.create({ data }));
 });
+
+test("only one runner at a time (cron overlap / two workers)", async () => {
+  const { acquireLease, releaseLease } = await import("../lib/agent/tick");
+  await prisma.integration.deleteMany({ where: { provider: "WORKER_LEASE" } });
+  assert.equal(await acquireLease("a", 60_000), true);
+  assert.equal(await acquireLease("b", 60_000), false);
+  await releaseLease("a");
+  assert.equal(await acquireLease("b", 60_000), true);
+  await releaseLease("b");
+});

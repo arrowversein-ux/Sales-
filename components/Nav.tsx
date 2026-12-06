@@ -7,6 +7,7 @@ const ITEMS = [
   { href: "/", label: "Overview", icon: "M3 12l9-9 9 9M5 10v10h14V10" },
   { href: "/leads", label: "Leads", icon: "M16 7a4 4 0 11-8 0 4 4 0 018 0zM4 21v-1a6 6 0 0116 0v1" },
   { href: "/pipeline", label: "Pipeline", icon: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z" },
+  { href: "/opportunities", label: "Opportunities", icon: "M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" },
   { href: "/inbox", label: "Inbox", icon: "M3 7l9 6 9-6M4 5h16v14H4z" },
   { href: "/activity", label: "Agent activity", icon: "M3 12h4l3-8 4 16 3-8h4" },
   { href: "/analytics", label: "Analytics", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },

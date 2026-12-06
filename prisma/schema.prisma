@@ -3,8 +3,11 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  // Supabase: DATABASE_URL = pooled connection (port 6543), DIRECT_URL = direct connection (port 5432).
+  // Elsewhere both can be the same value.
+  directUrl = env("DIRECT_URL")
 }
 
 enum Stage {
@@ -122,6 +125,9 @@ model Lead {
   lostReason         String?
   notes              String?
   attempts           Int            @default(0)
+  // Raw research from the first AI pass, kept so the second pass can run separately.
+  researchNotes      String?
+  researchUrls       String[]       @default([])
   lastError          String?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
@@ -298,6 +304,10 @@ model AgentSettings {
   servicesInfo         String    @default("")
   pricingInfo          String    @default("")
   notifyEmail          String    @default("")
+  whatsappNumber       String    @default("")
+  discoveryChannels    String[]  @default(["web", "linkedin", "reddit", "facebook", "instagram"])
+  upworkEnabled        Boolean   @default(true)
+  upworkKeywords       String[]  @default(["Meta ads", "Facebook ads", "Google Ads", "social media manager", "performance marketing", "product photography", "brand identity"])
   lastHeartbeatAt      DateTime?
   currentTask          String?
   updatedAt            DateTime  @updatedAt
@@ -363,4 +373,27 @@ model LoginAttempt {
   createdAt DateTime @default(now())
 
   @@index([key, createdAt])
+}
+
+/** Opportunities on platforms where you must reply yourself (e.g. Upwork jobs). The agent never contacts these. */
+model Opportunity {
+  id        String   @id @default(cuid())
+  platform  String
+  title     String
+  url       String   @unique
+  summary   String
+  budget    String?
+  postedAt  String?
+  fitScore  Int?
+  status    String   @default("NEW")
+  createdAt DateTime @default(now())
+
+  @@index([status, createdAt])
+}
+
+/** Scheduler state, kept in the database so a timer-driven host (cron) remembers what ran when. */
+model JobState {
+  name      String   @id
+  lastRunAt DateTime
+  failures  Int      @default(0)
 }
