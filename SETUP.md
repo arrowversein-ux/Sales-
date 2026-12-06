@@ -50,18 +50,18 @@ Railway redeploys automatically. Open your domain and log in. After your first s
 
 ## Step 3. Connect your agency Gmail (Google Cloud)
 
-First check: is your agency email a **Google Workspace** account (your own domain, like `name@arrowverse.in`, managed in admin.google.com)?
-- **Yes (recommended):** choose **Internal** in step 4 below. No Google review is needed, and the connection doesn't expire.
-- **No, it's @gmail.com:** choose **External** and keep the app in **Testing**. Google then disconnects it every 7 days and you'd click Reconnect weekly. For a permanent setup, use a Workspace mailbox.
+Your agency mailbox is **arrowverse.in@gmail.com**, a personal Gmail account. That works, with one limit: Google only allows a personal Gmail connection like this in "Testing" mode, and Testing connections expire after 7 days. When that happens, the dashboard and your alert email tell you, and you click **Settings → Integrations → Reconnect Gmail** (about 30 seconds). Emails that are waiting just stay queued until you reconnect; nothing is lost.
+
+To remove the weekly reconnect later, move to **Google Workspace** with your own domain (for example `meet@arrowverse.in`). Then choose **Internal** in step 4 and the connection never expires. Workspace also makes your emails look more established and land in inboxes more reliably.
 
 1. Go to https://console.cloud.google.com, signed in as the agency Google account. Create a project called `ArrowVerse Sales Agent`.
 2. **APIs & Services → Library**, search **Gmail API**, click **Enable**.
 3. **APIs & Services → OAuth consent screen** (or "Google Auth Platform"): click **Get started**.
-4. App name `ArrowVerse Sales Agent`, your email as support email. Audience: **Internal** (Workspace) or **External** (then add your Gmail address under **Test users**).
+4. App name `ArrowVerse Sales Agent`, `arrowverse.in@gmail.com` as support email. Audience: **External**. Leave the app in **Testing** (don't click Publish), then open **Audience → Test users → Add users** and add `arrowverse.in@gmail.com`.
 5. **Clients → Create client**: type **Web application**. Under **Authorized redirect URIs** add exactly:
    `https://YOUR-DOMAIN/api/integrations/google/callback` (your Railway address from Step 1).
 6. Copy the **Client ID** and **Client secret**. In Railway add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-7. In the dashboard, **Settings → Integrations → Connect Gmail**. Sign in with the agency mailbox and allow access. Then click **Test**.
+7. In the dashboard, **Settings → Integrations → Connect Gmail**. Sign in as arrowverse.in@gmail.com. Google warns "Google hasn't verified this app". That's expected for your own private app: click **Continue**, tick all the boxes, and allow. Then click **Test**.
 
 The agent asks for permission to read, send and label mail in that mailbox only. Tokens are stored encrypted.
 
@@ -93,7 +93,7 @@ In the dashboard, open **Settings → Sender identity & approved information** a
 
 ## Good-to-know
 
-- **Email reputation**: send from your Workspace domain, set up SPF, DKIM and DMARC for the domain (Google Admin → Apps → Gmail → Authenticate email), and keep daily volume modest. Raise limits gradually.
+- **Email reputation**: from a personal @gmail.com address, keep cold emails to about 20–30 a day and raise slowly. Personal Gmail has a daily sending cap and can suspend accounts that look like bulk mail. If you move to Workspace on your own domain, also set up SPF, DKIM and DMARC (Google Admin → Apps → Gmail → Authenticate email).
 - **Opt-outs** are automatic: unsubscribe links, "unsubscribe / not interested" replies and bounces add the address to the do-not-contact list permanently.
 - **Nothing is guessed**: leads show which facts are verified (with a source link), which are estimates and which are unavailable. Only addresses that pass verification are emailed.
 - **LinkedIn**: the agent doesn't log in to or scrape LinkedIn. It records a LinkedIn profile link only if one appears in public search results or Hunter's data.
