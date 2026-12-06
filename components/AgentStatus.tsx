@@ -9,7 +9,7 @@ export default function AgentStatus({ running, heartbeat, task, unread }: { runn
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setInterval(() => { setNow(Date.now()); router.refresh(); }, 20_000); return () => clearInterval(t); }, [router]);
-  const alive = heartbeat ? now - new Date(heartbeat).getTime() < 3 * 60_000 : false;
+  const alive = heartbeat ? now - new Date(heartbeat).getTime() < 11 * 60_000 : false;
   const state = !alive ? { t: "Worker offline", c: "bg-bad" } : running ? { t: task ?? "Running · waiting for next task", c: "bg-good animate-pulse" } : { t: "Paused", c: "bg-warn" };
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line bg-navy/60 px-4 py-2 text-sm lg:px-8">

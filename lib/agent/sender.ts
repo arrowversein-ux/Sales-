@@ -19,7 +19,8 @@ export async function sendLimitsState() {
 }
 
 export function composeBody(msg: Pick<EmailMessage, "bodyText" | "kind" | "toEmail">, s: Awaited<ReturnType<typeof getSettings>>) {
-  const sig = [s.senderName, [s.senderTitle, "ArrowVerse"].filter(Boolean).join(", "), s.bookingLink ? `Book a call: ${s.bookingLink}` : ""]
+  const wa = s.whatsappNumber.replace(/\D/g, "");
+  const sig = [s.senderName, [s.senderTitle, "ArrowVerse"].filter(Boolean).join(", "), s.bookingLink ? `Book a call: ${s.bookingLink}` : "", wa ? `Chat on WhatsApp: https://wa.me/${wa}` : ""]
     .filter(Boolean).join("\n");
   let text = `${msg.bodyText.trim()}\n\n${sig}`;
   if (msg.kind === "INITIAL" || msg.kind === "FOLLOW_UP") {

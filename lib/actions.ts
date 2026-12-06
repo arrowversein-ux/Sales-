@@ -95,7 +95,7 @@ export async function makePrimary(contactId: string) {
 
 export async function requalify(leadId: string) {
   const u = await who();
-  await prisma.lead.update({ where: { id: leadId }, data: { qualification: "PENDING", attempts: 0, rejectReason: null } });
+  await prisma.lead.update({ where: { id: leadId }, data: { qualification: "PENDING", attempts: 0, rejectReason: null, researchNotes: null, researchUrls: [] } });
   await audit(u.userId, "lead.requalify", "lead", leadId, undefined, u.ip);
   revalidatePath(`/leads/${leadId}`);
 }
@@ -196,6 +196,8 @@ export async function saveAgentControls(f: FormData) {
     hourlyEmailLimit: Math.max(0, Math.min(60, int(f, "hourlyEmailLimit", 5))),
     minLeadScore: Math.max(0, Math.min(100, int(f, "minLeadScore", 65))),
     targetCountries: list(f, "targetCountries"), targetIndustries: list(f, "targetIndustries"),
+    discoveryChannels: f.getAll("discoveryChannels").map(String),
+    upworkEnabled: bool(f, "upworkEnabled"), upworkKeywords: list(f, "upworkKeywords"),
     followUpDays: list(f, "followUpDays").map((x) => parseInt(x, 10)).filter((n) => n > 0 && n < 120).slice(0, 6),
   };
   await prisma.agentSettings.update({ where: { id: 1 }, data });
@@ -208,7 +210,7 @@ export async function saveIdentity(f: FormData) {
   const u = await who();
   const data = {
     senderName: str(f, "senderName"), senderTitle: str(f, "senderTitle"), companyAddress: str(f, "companyAddress"), bookingLink: str(f, "bookingLink"),
-    notifyEmail: str(f, "notifyEmail"), servicesInfo: String(f.get("servicesInfo") ?? "").trim(), pricingInfo: String(f.get("pricingInfo") ?? "").trim(),
+    notifyEmail: str(f, "notifyEmail"), whatsappNumber: str(f, "whatsappNumber").replace(/[^\d+]/g, ""), servicesInfo: String(f.get("servicesInfo") ?? "").trim(), pricingInfo: String(f.get("pricingInfo") ?? "").trim(),
   };
   await prisma.agentSettings.update({ where: { id: 1 }, data });
   await audit(u.userId, "settings.identity", "settings", null, { ...data, servicesInfo: "(updated)", pricingInfo: "(updated)" }, u.ip);
@@ -336,4 +338,11 @@ export async function testIntegration(provider: "ANTHROPIC" | "HUNTER" | "NEVERB
     revalidatePath("/settings");
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
+}
+
+export async function setOpportunityStatus(id: string, status: "NEW" | "APPLIED" | "DISMISSED") {
+  const u = await who();
+  await prisma.opportunity.update({ where: { id }, data: { status } });
+  await audit(u.userId, "opportunity.status", "opportunity", id, { status }, u.ip);
+  revalidatePath("/opportunities");
 }

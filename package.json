@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "start:all": "node scripts/start-all.mjs",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "build:hostinger": "prisma generate && prisma migrate deploy && tsx scripts/bootstrap-admin.ts && next build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

@@ -4,7 +4,13 @@ import type { BetaContentBlock, BetaMessageParam } from "@anthropic-ai/sdk/resou
 import { z } from "zod";
 import { INBOUND_CATEGORIES, SERVICES } from "./stages";
 
+// Research (finding and scoring leads) and writing (emails, replies) can use different models to control cost.
 const MODEL = () => process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
+const RESEARCH_MODEL = () => process.env.ANTHROPIC_RESEARCH_MODEL || MODEL();
+const WRITING_MODEL = () => process.env.ANTHROPIC_WRITING_MODEL || MODEL();
+// On timer-driven hosts every run must finish quickly (Hostinger stops requests after 120 s).
+const TIMEOUT = () => Number(process.env.AI_TIMEOUT_MS || 10 * 60 * 1000);
+const MAX_SEARCHES = () => Number(process.env.AI_MAX_SEARCHES || 8);
 const BETAS = ["server-side-fallback-2026-07-01"];
 
 let _client: Anthropic | null = null;
@@ -13,7 +19,7 @@ export function aiConfigured() {
 }
 function client() {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set");
-  _client ??= new Anthropic({ maxRetries: 3, timeout: 15 * 60 * 1000 });
+  _client ??= new Anthropic({ maxRetries: TIMEOUT() < 300_000 ? 0 : 3, timeout: TIMEOUT() });
   return _client;
 }
 
@@ -27,13 +33,15 @@ Absolute rules:
 
 /** Runs a research turn with web search + fetch, handling pause_turn. Returns final text plus every URL seen. */
 async function research(system: string, prompt: string, maxSearches = 8) {
+  maxSearches = Math.min(maxSearches, MAX_SEARCHES());
+  const started = Date.now();
   const messages: BetaMessageParam[] = [{ role: "user", content: prompt }];
   const urls = new Set<string>();
   let text = "";
   for (let i = 0; i < 4; i++) {
     const msg = await client()
       .beta.messages.stream({
-        model: MODEL(),
+        model: RESEARCH_MODEL(),
         max_tokens: 32000,
         betas: BETAS,
         fallbacks: "default",
@@ -51,6 +59,7 @@ async function research(system: string, prompt: string, maxSearches = 8) {
     text += msg.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
     if (msg.stop_reason === "refusal") throw new Error("The AI declined this research request.");
     if (msg.stop_reason !== "pause_turn") break;
+    if (Date.now() - started > TIMEOUT() * 0.6) break; // keep within the host's time limit
     messages.push({ role: "assistant", content: msg.content as never });
   }
   return { text, urls: [...urls] };
@@ -71,9 +80,9 @@ function collectUrls(blocks: BetaContentBlock[], urls: Set<string>) {
   }
 }
 
-async function structured<T extends z.ZodType>(schema: T, system: string, prompt: string, effort: "low" | "medium" | "high" = "medium"): Promise<z.infer<T>> {
+async function structured<T extends z.ZodType>(schema: T, system: string, prompt: string, effort: "low" | "medium" | "high" = "medium", model = RESEARCH_MODEL()): Promise<z.infer<T>> {
   const res = await client().beta.messages.parse({
-    model: MODEL(),
+    model,
     max_tokens: 16000,
     betas: BETAS,
     fallbacks: "default",
@@ -104,26 +113,47 @@ export const CandidateSchema = z.object({
 });
 export type Candidate = z.infer<typeof CandidateSchema>["companies"][number];
 
-export async function discoverCandidates(opts: { countries: string[]; industries: string[]; count: number; excludeDomains: string[] }) {
-  const prompt = `Find up to ${opts.count} real businesses that show a current, concrete signal that they need (or are about to need) outside marketing help.
+export const CHANNELS: Record<string, { label: string; how: string }> = {
+  web: { label: "the open web", how: "Search news, press releases, business directories, company websites and public job boards." },
+  linkedin: {
+    label: "public LinkedIn posts and company pages",
+    how: 'Use web search queries with site:linkedin.com/posts or site:linkedin.com/company, for example "site:linkedin.com/posts looking for a digital marketing agency". Only use what appears in public search results; never try to open pages that require login.',
+  },
+  reddit: {
+    label: "Reddit",
+    how: 'Use web search with site:reddit.com, for example in r/smallbusiness, r/ecommerce, r/IndiaBusiness, r/entrepreneur, r/realestate, r/shopify: posts where an established business owner asks for an ads/marketing agency or says their ads are failing. Only keep posts that identify the business (name or website).',
+  },
+  facebook: {
+    label: "public Facebook pages and posts",
+    how: 'Use web search with site:facebook.com for public business pages or public posts asking for a marketing agency. Never open anything that requires login.',
+  },
+  instagram: {
+    label: "public Instagram business profiles",
+    how: 'Use web search with site:instagram.com to find established brands (large following, products, multiple locations) whose content or ads look weak or inactive. Then find their official website.',
+  },
+};
+
+export async function discoverCandidates(opts: { countries: string[]; industries: string[]; count: number; excludeDomains: string[]; channel?: string }) {
+  const ch = CHANNELS[opts.channel ?? "web"] ?? CHANNELS.web;
+  const prompt = `Find up to ${opts.count} real businesses that show a current, concrete signal that they need (or are about to need) outside marketing help. This run, look on ${ch.label}. ${ch.how}
 
 Target countries: ${opts.countries.join(", ")}
 Target industries: ${opts.industries.join(", ")}
 
 Strong signals, in order of preference:
-1. Public posts or tenders asking for a digital marketing / ads / social media / branding agency.
+1. Public posts asking for a digital marketing / ads / social media / branding agency.
 2. Public job postings for performance marketing, Meta/Google Ads, social media or brand roles (shows budget and need).
-3. Recent expansion, new locations, product launches, or funding announced in news or press releases.
+3. Recent expansion, new locations, product launches, or funding.
 4. Established businesses (clear revenue signals: multiple locations, sizeable team, national distribution) with visibly weak digital marketing.
 
 Ignore: students, freelancers, tiny or hobby businesses, agencies (our competitors), businesses unlikely to afford INR 30,000+/month, and these domains we already have: ${opts.excludeDomains.slice(0, 300).join(", ") || "(none)"}.
 
-Search the web now. For each company, open the source page to confirm the signal is real and recent (within roughly the last 6 months where dates are visible). Then list each company with: name, official website, country, industry, the exact signal, and the source URL. Quality matters far more than quantity: return fewer companies rather than weak or unverified ones.`;
+For every company you must also find its official website (search for it). The signal's source URL can be the post itself. Confirm the signal is real and recent (roughly the last 6 months where dates are visible). Quality matters far more than quantity: return fewer companies rather than weak or unverified ones.`;
   const r = await research(GROUND_RULES, prompt, 10);
   const parsed = await structured(
     CandidateSchema,
     GROUND_RULES,
-    `Extract the companies from this research into the schema. Only include companies whose sourceUrl appears in the list of URLs actually visited. Drop any company without a verifiable source.
+    `Extract the companies from this research into the schema. Only include companies whose sourceUrl appears in the list of URLs actually visited. Drop any company without a verifiable source or without an official website.
 
 URLs actually visited:
 ${r.urls.join("\n")}
@@ -134,6 +164,39 @@ ${r.text}`,
   );
   const seen = new Set(r.urls.map((u) => u.replace(/\/$/, "")));
   return parsed.companies.filter((c) => c.sourceUrl && seen.has(c.sourceUrl.replace(/\/$/, "")));
+}
+
+// ---------------------------------------------------------------- Upwork (listed for you; never contacted)
+
+export const JobsSchema = z.object({
+  jobs: z.array(
+    z.object({
+      title: z.string(),
+      url: z.string().describe("The public job post URL, exactly as visited"),
+      summary: z.string().describe("What the client needs, in one or two sentences"),
+      budget: z.string().describe('Budget or rate as shown, or "unavailable"'),
+      postedAt: z.string().describe('When posted, as shown, or "unavailable"'),
+      fitScore: z.number().int().min(0).max(100).describe("How well it fits ArrowVerse and a INR 30k+/month engagement"),
+    }),
+  ),
+});
+
+export async function findUpworkJobs(keywords: string[]) {
+  const r = await research(
+    GROUND_RULES,
+    `Find recent public Upwork job posts (site:upwork.com/freelance-jobs/apply or site:upwork.com/jobs) from clients looking for: ${keywords.join(", ")}.
+Prefer ongoing work, established businesses and budgets that could reach USD 360+/month. Skip one-off tiny tasks and anything older than about two weeks. List each job with its exact URL.`,
+    6,
+  );
+  const parsed = await structured(JobsSchema, GROUND_RULES, `Extract the Upwork jobs from this research. Only include jobs whose URL is in the visited list and is on upwork.com.
+
+URLs actually visited:
+${r.urls.join("\n")}
+
+Notes:
+${r.text}`, "low");
+  const seen = new Set(r.urls.map((u) => u.replace(/\/$/, "")));
+  return parsed.jobs.filter((j) => /upwork\.com/.test(j.url) && seen.has(j.url.replace(/\/$/, "")));
 }
 
 // ---------------------------------------------------------------- Qualification
@@ -178,8 +241,11 @@ export const QualificationSchema = z.object({
 });
 export type Qualification = z.infer<typeof QualificationSchema>;
 
-export async function qualifyCompany(lead: { companyName: string; website?: string | null; country?: string | null; intentSignal?: string | null; sourceUrl?: string | null }) {
-  const r = await research(
+type LeadBrief = { companyName: string; website?: string | null; country?: string | null; intentSignal?: string | null; sourceUrl?: string | null };
+
+/** Pass 1: web research. Returns raw notes and every URL actually visited. */
+export async function researchCompany(lead: LeadBrief) {
+  return research(
     GROUND_RULES,
     `Research this company as a prospective ArrowVerse client.
 
@@ -191,6 +257,10 @@ Discovery signal: ${lead.intentSignal || "none"} (source: ${lead.sourceUrl || "n
 Visit their website (home, about, team/leadership, contact pages) and search for: company size and age, locations, leadership (founder / CEO / CMO / marketing head and where they're named), current ads and social activity, and anything indicating marketing budget. Note the URL for every fact.`,
     8,
   );
+}
+
+/** Pass 2: turn research notes into a scored, sourced qualification record. */
+export async function extractQualification(notes: string, urls: string[]) {
   return structured(
     QualificationSchema,
     GROUND_RULES,
@@ -199,10 +269,10 @@ Visit their website (home, about, team/leadership, contact pages) and search for
 Scoring guide: budgetCapacity 25-30 = clearly established, multi-location or well-funded; 0-10 = small or unclear. buyingIntent 20-25 = explicitly seeking an agency or hiring marketing roles now. Be conservative.
 
 URLs actually visited:
-${r.urls.join("\n")}
+${urls.join("\n")}
 
 Research notes:
-${r.text}`,
+${notes}`,
     "medium",
   );
 }
@@ -263,6 +333,7 @@ ${JSON.stringify(input.lead, null, 2)}
 ${input.previousEmails.length ? `Emails already sent to this prospect (do not repeat their angle, phrasing or subject):\n${input.previousEmails.map((e) => `--- ${e.date}\nSubject: ${e.subject}\n${e.body}`).join("\n")}` : ""}
 ${input.kind === "FOLLOW_UP" ? "A follow-up should be shorter than the original, add one new useful angle or observation, and offer an easy way to say no." : ""}`,
     "medium",
+    WRITING_MODEL(),
   );
 }
 
@@ -321,13 +392,14 @@ ${input.thread.map((m) => `[${m.direction} ${m.date}] ${m.body.slice(0, 2000)}`)
 Known lead record:
 ${input.lead ? JSON.stringify(input.lead).slice(0, 4000) : "(not a known lead)"}`,
     "medium",
+    WRITING_MODEL(),
   );
 }
 
 /** Cheap connectivity test used by the Integrations page. */
 export async function pingClaude() {
   const res = await client().messages.create({
-    model: MODEL(),
+    model: WRITING_MODEL(),
     max_tokens: 64,
     output_config: { effort: "low" },
     messages: [{ role: "user", content: "Reply with the single word OK." }],
