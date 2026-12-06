@@ -1,0 +1,366 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Stage {
+  NEW
+  RESEARCHING
+  QUALIFIED
+  CONTACTED
+  REPLIED
+  INTERESTED
+  MEETING_SCHEDULED
+  PROPOSAL_SENT
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum Qualification {
+  PENDING
+  QUALIFIED
+  REJECTED
+}
+
+enum Region {
+  INDIA
+  INTERNATIONAL
+}
+
+enum EmailVerdict {
+  UNVERIFIED
+  VALID
+  RISKY
+  INVALID
+  UNKNOWN
+}
+
+enum Direction {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SENDING
+  SENT
+  FAILED
+  REJECTED
+  RECEIVED
+  CANCELLED
+}
+
+enum MessageKind {
+  INITIAL
+  FOLLOW_UP
+  REPLY
+  INBOUND
+  NOTIFICATION
+}
+
+enum LogLevel {
+  INFO
+  WARN
+  ERROR
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime   @default(now())
+  lastLoginAt  DateTime?
+  auditLogs    AuditLog[]
+}
+
+model Lead {
+  id                 String         @id @default(cuid())
+  companyName        String
+  domain             String?        @unique
+  website            String?
+  industry           String?
+  country            String?
+  city               String?
+  region             Region         @default(INTERNATIONAL)
+  businessSize       String?
+  maturity           String?
+  description        String?
+  currentMarketing   String?
+  marketingGaps      String?
+  servicesNeeded     String[]       @default([])
+  whyArrowVerse      String?
+  intentSignal       String?
+  source             String
+  sourceUrl          String?
+  budgetEstimate     String?
+  budgetBasis        String?
+  score              Int?
+  scoreBreakdown     Json?
+  // Per-field provenance: { field: { status: "verified"|"estimated"|"unavailable", source?: url } }
+  provenance         Json?
+  stage              Stage          @default(NEW)
+  qualification      Qualification  @default(PENDING)
+  rejectReason       String?
+  campaignId         String?
+  campaign           Campaign?      @relation(fields: [campaignId], references: [id])
+  lastContactedAt    DateTime?
+  nextFollowUpAt     DateTime?
+  followUpsSent      Int            @default(0)
+  sequenceStopped    Boolean        @default(false)
+  dealValueMonthly   Int?
+  revenueCollected   Int?
+  dealCurrency       String         @default("INR")
+  wonAt              DateTime?
+  lostReason         String?
+  notes              String?
+  attempts           Int            @default(0)
+  lastError          String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  contacts           Contact[]
+  messages           EmailMessage[]
+  threads            EmailThread[]
+  activities         ActivityLog[]
+  stageChanges       StageChange[]
+  notifications      Notification[]
+
+  @@index([stage])
+  @@index([qualification])
+  @@index([country])
+  @@index([industry])
+  @@index([score])
+  @@index([nextFollowUpAt])
+}
+
+model Contact {
+  id            String         @id @default(cuid())
+  leadId        String
+  lead          Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  name          String?
+  title         String?
+  email         String         @unique
+  emailVerdict  EmailVerdict   @default(UNVERIFIED)
+  verifiedBy    String?
+  verifiedAt    DateTime?
+  source        String
+  sourceUrl     String?
+  confidence    Int?
+  linkedinUrl   String?
+  isPrimary     Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+  messages      EmailMessage[]
+}
+
+model StageChange {
+  id        String   @id @default(cuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fromStage Stage?
+  toStage   Stage
+  byUser    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([toStage, createdAt])
+}
+
+model Template {
+  id          String      @id @default(cuid())
+  name        String
+  region      Region
+  kind        MessageKind
+  // Guidance the AI must follow: tone, structure, must-include points. Not a copy-paste body.
+  guidance    String
+  exampleBody String?
+  approved    Boolean     @default(false)
+  approvedAt  DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  campaignsInitial  Campaign[] @relation("initialTemplate")
+  campaignsFollowUp Campaign[] @relation("followUpTemplate")
+}
+
+model Campaign {
+  id                 String    @id @default(cuid())
+  name               String
+  region             Region
+  countries          String[]  @default([])
+  industries         String[]  @default([])
+  initialTemplateId  String
+  initialTemplate    Template  @relation("initialTemplate", fields: [initialTemplateId], references: [id])
+  followUpTemplateId String?
+  followUpTemplate   Template? @relation("followUpTemplate", fields: [followUpTemplateId], references: [id])
+  active             Boolean   @default(false)
+  approved           Boolean   @default(false)
+  approvedAt         DateTime?
+  autoSend           Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  leads              Lead[]
+  messages           EmailMessage[]
+}
+
+model EmailThread {
+  id              String         @id @default(cuid())
+  gmailThreadId   String?        @unique
+  leadId          String?
+  lead            Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  subject         String
+  category        String?
+  needsAttention  Boolean        @default(false)
+  lastMessageAt   DateTime       @default(now())
+  createdAt       DateTime       @default(now())
+  messages        EmailMessage[]
+
+  @@index([lastMessageAt])
+}
+
+model EmailMessage {
+  id             String         @id @default(cuid())
+  threadId       String?
+  thread         EmailThread?   @relation(fields: [threadId], references: [id], onDelete: SetNull)
+  leadId         String?
+  lead           Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contactId      String?
+  contact        Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  campaignId     String?
+  campaign       Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  direction      Direction
+  kind           MessageKind
+  status         MessageStatus
+  fromEmail      String
+  toEmail        String
+  subject        String
+  bodyText       String
+  aiGenerated    Boolean        @default(false)
+  aiReasoning    String?
+  // For inbound: category (inquiry, interested, pricing, not_interested, unsubscribe, out_of_office, bounce, meeting, other)
+  category       String?
+  sentiment      String?
+  needsHuman     Boolean        @default(false)
+  needsHumanWhy  String?
+  followUpStep   Int?
+  gmailMessageId String?        @unique
+  rfcMessageId   String?
+  inReplyToId    String?
+  replyToMessageId String?
+  // Prevents sending the same email twice
+  dedupeKey      String?        @unique
+  scheduledFor   DateTime?
+  sentAt         DateTime?
+  receivedAt     DateTime?
+  approvedAt     DateTime?
+  approvedBy     String?
+  attempts       Int            @default(0)
+  error          String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([status])
+  @@index([direction, createdAt])
+  @@index([sentAt])
+}
+
+model Suppression {
+  id        String   @id @default(cuid())
+  email     String?  @unique
+  domain    String?  @unique
+  reason    String
+  source    String
+  createdAt DateTime @default(now())
+}
+
+model AgentSettings {
+  id                   Int       @id @default(1)
+  running              Boolean   @default(false)
+  autoResearch         Boolean   @default(true)
+  autoFollowUps        Boolean   @default(true)
+  autoSend             Boolean   @default(false)
+  autoReplyRoutine     Boolean   @default(false)
+  dailyLeadTarget      Int       @default(10)
+  dailyEmailLimit      Int       @default(20)
+  hourlyEmailLimit     Int       @default(5)
+  minLeadScore         Int       @default(65)
+  targetCountries      String[]  @default(["India", "United States", "United Kingdom", "Canada", "Australia", "United Arab Emirates"])
+  targetIndustries     String[]  @default(["E-commerce", "Healthcare", "Real Estate", "Hospitality", "Manufacturing", "D2C"])
+  followUpDays         Int[]     @default([3, 7, 14])
+  senderName           String    @default("")
+  senderTitle          String    @default("")
+  companyAddress       String    @default("")
+  bookingLink          String    @default("")
+  servicesInfo         String    @default("")
+  pricingInfo          String    @default("")
+  notifyEmail          String    @default("")
+  lastHeartbeatAt      DateTime?
+  currentTask          String?
+  updatedAt            DateTime  @updatedAt
+}
+
+model Integration {
+  provider      String    @id
+  status        String    @default("NOT_CONFIGURED")
+  accountEmail  String?
+  // AES-256-GCM encrypted JSON (OAuth tokens). API keys live in environment variables only.
+  secretEnc     String?
+  cursor        String?
+  lastCheckedAt DateTime?
+  lastError     String?
+  updatedAt     DateTime  @updatedAt
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  type      String
+  level     LogLevel @default(INFO)
+  message   String
+  leadId    String?
+  lead      Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([type, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  detail    Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  kind      String
+  title     String
+  body      String
+  leadId    String?
+  lead      Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([read, createdAt])
+}
+
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  key       String
+  success   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
