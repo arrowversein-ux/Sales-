@@ -14,6 +14,8 @@ function isBounce(m: ParsedMail) {
   return /mailer-daemon|postmaster/i.test(m.fromEmail) || /delivery status notification|undeliverable|delivery has failed|returned mail/i.test(m.subject);
 }
 
+const failures = new Map<string, number>();
+
 export async function syncInbox() {
   const integ = await prisma.integration.findUnique({ where: { provider: "GOOGLE" } });
   if (!integ || integ.status === "NOT_CONFIGURED" || !integ.secretEnc) return 0;
@@ -28,19 +30,37 @@ export async function syncInbox() {
   }
   let processed = 0;
   let newest = since;
+  let holdAt: Date | null = null; // never move the cursor past an email we failed to process
   for (const id of ids) {
     if (await prisma.emailMessage.findUnique({ where: { gmailMessageId: id }, select: { id: true } })) continue;
+    let date: Date | null = null;
     try {
       const m = await getMail(id);
-      if (m.date > newest) newest = m.date;
-      if (m.fromEmail === integ.accountEmail?.toLowerCase()) continue;
+      date = m.date;
+      if (m.fromEmail === integ.accountEmail?.toLowerCase()) { if (m.date > newest) newest = m.date; continue; }
       await handleInbound(m);
+      if (m.date > newest) newest = m.date;
       processed++;
     } catch (e) {
-      await logActivity("INBOX", `Could not process an incoming email (${id}): ${e instanceof Error ? e.message : e}`, { level: "ERROR" });
+      const n = (failures.get(id) ?? 0) + 1;
+      failures.set(id, n);
+      if (n >= 3 && date) {
+        // Give up on automatic handling: keep the email for you to read, flagged.
+        const m = await getMail(id).catch(() => null);
+        if (m) {
+          await prisma.emailMessage.create({ data: { direction: "INBOUND", kind: "INBOUND", status: "RECEIVED", fromEmail: m.fromEmail, toEmail: m.to, subject: m.subject, bodyText: m.text.slice(0, 20000), gmailMessageId: m.id, rfcMessageId: m.messageId, receivedAt: m.date, needsHuman: true, needsHumanWhy: "The agent couldn't process this email automatically." } }).catch(() => {});
+          await notify("inbox_error", `Couldn't process an email from ${m.fromEmail}`, `Subject: ${m.subject}. Please read it in Gmail.`);
+          failures.delete(id);
+          continue;
+        }
+      }
+      const d = date ?? since;
+      if (!holdAt || d < holdAt) holdAt = d;
+      await logActivity("INBOX", `Could not process an incoming email (${id}), will retry: ${e instanceof Error ? e.message : e}`, { level: "ERROR" });
     }
   }
-  await prisma.integration.update({ where: { provider: "GOOGLE" }, data: { cursor: newest.toISOString() } });
+  const cursor = holdAt && holdAt < newest ? new Date(Math.max(since.getTime(), holdAt.getTime() - 1000)) : newest;
+  await prisma.integration.update({ where: { provider: "GOOGLE" }, data: { cursor: cursor.toISOString() } });
   return processed;
 }
 
