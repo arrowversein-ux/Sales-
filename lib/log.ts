@@ -39,7 +39,10 @@ export async function notify(kind: string, title: string, body: string, leadId?:
 
 /** Record an integration failure: marks the integration, logs it and raises a dashboard notification (once per hour). */
 export async function integrationError(provider: string, err: unknown) {
-  const msg = err instanceof Error ? err.message : String(err);
+  let msg = err instanceof Error ? err.message : String(err);
+  if (provider === "GOOGLE" && /invalid_grant|token has been expired or revoked/i.test(msg)) {
+    msg = "Gmail connection expired. Go to Settings → Integrations and click Reconnect Gmail. (Personal @gmail.com connections expire every 7 days while the Google app is in Testing.)";
+  }
   const existing = await prisma.integration.findUnique({ where: { provider } });
   await prisma.integration.upsert({
     where: { provider },
