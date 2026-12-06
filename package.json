@@ -11,28 +11,32 @@
     "db:dev": "prisma migrate dev",
     "setup:admin": "tsx scripts/create-admin.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "start:all": "node scripts/start-all.mjs",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@prisma/client": "^6.19.3",
-    "bcryptjs": "^3.0.3",
-    "googleapis": "^191.0.0",
-    "jose": "^6.3.0",
-    "next": "^15.5.29",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "recharts": "^3.11.3",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "bcryptjs": "^3.0.3",
+    "googleapis": "^191.0.0",
+    "jose": "^6.3.0",
+    "next": "^15.5.29",
     "prisma": "^6.19.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {},
+  "engines": {
+    "node": ">=20"
   }
 }

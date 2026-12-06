@@ -41,18 +41,19 @@ const SPAN: Record<Period, string> = { day: "30 days", week: "12 weeks", month: 
 export async function series(period: Period) {
   const unit = Prisma.raw(`'${period}'`);
   const span = Prisma.raw(`'${SPAN[period]}'`);
+  const tz = process.env.APP_TIMEZONE || "Asia/Kolkata";
   const rows = await prisma.$queryRaw<{ bucket: Date; leads: bigint; qualified: bigint; sent: bigint; replies: bigint; positive: bigint; meetings: bigint; won: bigint }[]>`
     with b as (
-      select generate_series(date_trunc(${unit}, now() - interval ${span}), date_trunc(${unit}, now()), ('1 ' || ${unit})::interval) as bucket
+      select generate_series(date_trunc(${unit}, (now() at time zone ${tz}) - interval ${span}), date_trunc(${unit}, now() at time zone ${tz}), ('1 ' || ${unit})::interval) as bucket
     )
     select b.bucket,
-      (select count(*) from "Lead" l where date_trunc(${unit}, l."createdAt") = b.bucket) as leads,
-      (select count(*) from "Lead" l where l.qualification = 'QUALIFIED' and date_trunc(${unit}, l."createdAt") = b.bucket) as qualified,
-      (select count(*) from "EmailMessage" m where m.direction = 'OUTBOUND' and m.status = 'SENT' and date_trunc(${unit}, m."sentAt") = b.bucket) as sent,
-      (select count(*) from "EmailMessage" m where m.direction = 'INBOUND' and m."leadId" is not null and coalesce(m.category,'') not in ('bounce','out_of_office','spam_or_irrelevant') and date_trunc(${unit}, m."createdAt") = b.bucket) as replies,
-      (select count(*) from "EmailMessage" m where m.direction = 'INBOUND' and m."leadId" is not null and m.sentiment = 'positive' and date_trunc(${unit}, m."createdAt") = b.bucket) as positive,
-      (select count(distinct s."leadId") from "StageChange" s where s."toStage" = 'MEETING_SCHEDULED' and date_trunc(${unit}, s."createdAt") = b.bucket) as meetings,
-      (select count(*) from "Lead" l where l.stage = 'WON' and date_trunc(${unit}, l."wonAt") = b.bucket) as won
+      (select count(*) from "Lead" l where date_trunc(${unit}, (l."createdAt" at time zone 'UTC') at time zone ${tz}) = b.bucket) as leads,
+      (select count(*) from "Lead" l where l.qualification = 'QUALIFIED' and date_trunc(${unit}, (l."createdAt" at time zone 'UTC') at time zone ${tz}) = b.bucket) as qualified,
+      (select count(*) from "EmailMessage" m where m.direction = 'OUTBOUND' and m.status = 'SENT' and date_trunc(${unit}, (m."sentAt" at time zone 'UTC') at time zone ${tz}) = b.bucket) as sent,
+      (select count(*) from "EmailMessage" m where m.direction = 'INBOUND' and m."leadId" is not null and coalesce(m.category,'') not in ('bounce','out_of_office','spam_or_irrelevant') and date_trunc(${unit}, (m."createdAt" at time zone 'UTC') at time zone ${tz}) = b.bucket) as replies,
+      (select count(*) from "EmailMessage" m where m.direction = 'INBOUND' and m."leadId" is not null and m.sentiment = 'positive' and date_trunc(${unit}, (m."createdAt" at time zone 'UTC') at time zone ${tz}) = b.bucket) as positive,
+      (select count(distinct s."leadId") from "StageChange" s where s."toStage" = 'MEETING_SCHEDULED' and date_trunc(${unit}, (s."createdAt" at time zone 'UTC') at time zone ${tz}) = b.bucket) as meetings,
+      (select count(*) from "Lead" l where l.stage = 'WON' and date_trunc(${unit}, (l."wonAt" at time zone 'UTC') at time zone ${tz}) = b.bucket) as won
     from b order by b.bucket`;
   return rows.map((r) => ({
     bucket: r.bucket.toISOString(),

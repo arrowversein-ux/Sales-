@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySessionToken } from "./lib/session";
 
-const PUBLIC = ["/login", "/unsubscribe", "/api/unsubscribe", "/api/health"];
+const PUBLIC = ["/login", "/api/auth/login", "/unsubscribe", "/api/unsubscribe", "/api/health"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

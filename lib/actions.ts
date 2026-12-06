@@ -316,3 +316,24 @@ export async function disconnectGoogle() {
 }
 
 export { emailDomain };
+
+export async function testIntegration(provider: "ANTHROPIC" | "HUNTER" | "NEVERBOUNCE" | "GOOGLE") {
+  const u = await who();
+  const { integrationError, integrationOk } = await import("./log");
+  try {
+    if (provider === "ANTHROPIC") { const { pingClaude } = await import("./ai"); await pingClaude(); await integrationOk(provider); }
+    if (provider === "HUNTER") { const { hunterAccount } = await import("./contacts"); const a = await hunterAccount(); await integrationOk(provider, a.email); }
+    if (provider === "NEVERBOUNCE") {
+      const r = await fetch(`https://api.neverbounce.com/v4.2/account/info?key=${encodeURIComponent(process.env.NEVERBOUNCE_API_KEY ?? "")}`);
+      const b = await r.json(); if (b.status !== "success") throw new Error(b.message ?? "NeverBounce key rejected"); await integrationOk(provider);
+    }
+    if (provider === "GOOGLE") { const { gmailProfile } = await import("./gmail"); const p = await gmailProfile(); await integrationOk(provider, p.emailAddress ?? undefined); }
+    await audit(u.userId, "integration.test", "integration", provider, { ok: true }, u.ip);
+    revalidatePath("/settings");
+    return { ok: true, message: "Connected and working." };
+  } catch (e) {
+    await integrationError(provider, e);
+    revalidatePath("/settings");
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}

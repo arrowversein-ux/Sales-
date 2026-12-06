@@ -37,10 +37,18 @@ export async function sendMessage(id: string): Promise<{ ok: boolean; error?: st
   const pre = await prisma.emailMessage.findUnique({ where: { id }, select: { kind: true } });
   if (!pre) return { ok: false, error: "Message not found." };
   const blockers = await outboundBlockers();
-  if (blockers.length) return { ok: false, error: blockers.join(" ") };
+  if (blockers.length) {
+    const error = `Waiting to send: ${blockers.join(" ")}`;
+    await prisma.emailMessage.update({ where: { id }, data: { error } });
+    return { ok: false, error };
+  }
   if (COLD.includes(pre.kind as (typeof COLD)[number])) {
     const lim = await sendLimitsState();
-    if (!lim.canSendCold) return { ok: false, error: `Sending limit reached (${lim.today}/${lim.dailyLimit} today, ${lim.hour}/${lim.hourlyLimit} this hour). It will go out when allowed.` };
+    if (!lim.canSendCold) {
+      const error = `Sending limit reached (${lim.today}/${lim.dailyLimit} today, ${lim.hour}/${lim.hourlyLimit} this hour). It will go out when allowed.`;
+      await prisma.emailMessage.update({ where: { id }, data: { error } });
+      return { ok: false, error };
+    }
   }
   const claimed = await prisma.emailMessage.updateMany({ where: { id, status: "APPROVED" }, data: { status: "SENDING", attempts: { increment: 1 } } });
   if (claimed.count === 0) return { ok: false, error: "Message is not approved or is already being sent." };
@@ -114,7 +122,7 @@ export async function sendDue() {
     if (cold && coldSent >= 1) continue;
     const r = await sendMessage(m.id);
     if (r.ok) { sent++; if (cold) coldSent++; }
-    else if (r.error?.startsWith("Sending limit")) continue;
+    else if (r.error?.startsWith("Waiting to send")) break; // setup incomplete: nothing can go out
   }
   return sent;
 }
