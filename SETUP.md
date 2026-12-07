@@ -50,8 +50,8 @@ The free Supabase database pauses after a week with no activity. The agent uses 
 | `ADMIN_EMAIL` | the email you'll log in with |
 | `ADMIN_NAME` | your name |
 | `ADMIN_PASSWORD` | a strong password, 10+ characters |
-| `ANTHROPIC_RESEARCH_MODEL` | `claude-haiku-5-5` (cheaper) or `claude-opus-5-5` (best) |
-| `ANTHROPIC_WRITING_MODEL` | `claude-opus-5-5` (best emails) or `claude-haiku-5-5` (cheapest) |
+| `ANTHROPIC_RESEARCH_MODEL` | optional. Default `claude-haiku-5-5` (low cost). Set `claude-opus-5-5` for the best research. |
+| `ANTHROPIC_WRITING_MODEL` | optional. Default `claude-opus-5-5` (best emails). Set `claude-haiku-5-5` to spend the least. |
 | `AI_TIMEOUT_MS` | `60000` |
 | `AI_MAX_SEARCHES` | `4` |
 | `CRON_BUDGET_MS` | `100000` |
@@ -74,6 +74,8 @@ If your plan doesn't allow custom cron commands, use the free https://cron-job.o
 Each run checks the inbox, sends anything approved and due, and does one AI task (write an email, research a company, or search for new leads). With a run every 5 minutes, expect roughly 5–10 fully researched leads a day.
 
 ## Step 2. Claude API key (Anthropic)
+
+By default the agent uses the low-cost Claude Haiku 5.5 to find and research leads (most of the AI cost) and Claude Opus 5.5 to write emails and replies (what prospects actually read). You can change either at any time with the two `ANTHROPIC_..._MODEL` variables from Step 1b, then redeploy.
 
 1. Go to https://console.anthropic.com and create an account (this is separate from claude.ai).
 2. **Settings → Billing**: add a card and buy a small amount of credit (for example $10 to start). Set a **monthly spend limit** so it can never cost more than you decide.
