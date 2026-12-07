@@ -6,8 +6,9 @@ import { INBOUND_CATEGORIES, SERVICES } from "./stages";
 
 // Research (finding and scoring leads) and writing (emails, replies) can use different models to control cost.
 const MODEL = () => process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
-const RESEARCH_MODEL = () => process.env.ANTHROPIC_RESEARCH_MODEL || MODEL();
-const WRITING_MODEL = () => process.env.ANTHROPIC_WRITING_MODEL || MODEL();
+// Defaults: the low-cost model does the research (most of the spend); the best model writes what prospects read.
+const RESEARCH_MODEL = () => process.env.ANTHROPIC_RESEARCH_MODEL || "claude-haiku-5-5";
+const WRITING_MODEL = () => process.env.ANTHROPIC_WRITING_MODEL || "claude-opus-5-5";
 // On timer-driven hosts every run must finish quickly (Hostinger stops requests after 120 s).
 const TIMEOUT = () => Number(process.env.AI_TIMEOUT_MS || 10 * 60 * 1000);
 const MAX_SEARCHES = () => Number(process.env.AI_MAX_SEARCHES || 8);
